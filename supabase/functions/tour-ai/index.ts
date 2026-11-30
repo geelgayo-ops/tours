@@ -34,12 +34,13 @@ async function fallback(lat:number,lng:number,rad:number){
 }
 function pick(all:any[],n:number){for(const rad of [1200,2500,4000,6000]){const P=all.filter(p=>p.d<=rad);if(P.length>=n||rad===6000)return {P,rad}}return {P:all,rad:0}}
 const KB_M=1550;
-function kbSplit(raw:any[],lat:number,lng:number){
+function kbSplit(raw:any[],lat:number,lng:number,allow?:(la:number,lo:number,d:number)=>boolean){
  const places:any[]=[],background:any[]=[];
  for(const e of (Array.isArray(raw)?raw:[]).slice(0,40)){
   const la=+e?.lat,lo=+e?.lng;
   if(!e||typeof e.name!=="string"||!e.name||!Number.isFinite(la)||!Number.isFinite(lo))continue;
-  const d=Math.round(dist(lat,lng,la,lo)); if(d>KB_M)continue;
+  const d=Math.round(dist(lat,lng,la,lo));
+  if(allow){if(!allow(la,lo,d))continue}else if(d>KB_M)continue;
   const facts=(Array.isArray(e.facts)?e.facts:[]).slice(0,12).map((f:unknown)=>s(f,400)).filter(Boolean);
   const source=e.source&&typeof e.source==="object"?{title:s(e.source.title,200),author:s(e.source.author,120),publisher:s(e.source.publisher,120),date:s(e.source.date,40),url:s(e.source.url,300)}:null;
   const item={id:s(e.id,80),name:s(e.name,160),aliases:(Array.isArray(e.aliases)?e.aliases:[]).slice(0,8).map((a:unknown)=>s(a,80)).filter(Boolean),address:s(e.address,200),neighborhood:s(e.neighborhood,80),city:s(e.city,80),facts,story:s(e.story,1200),source,lat:+la.toFixed(6),lng:+lo.toFixed(6),d};
@@ -77,6 +78,95 @@ async function route(st:any[]){
 // order greedily by nearest neighbour from the start point
 function order(st:any[],lat:number,lng:number){const left=[...st],o:any[]=[];let cl=lat,cg=lng;
  while(left.length){let bi=0,bd=1e12;left.forEach((p,i)=>{const d=dist(cl,cg,p.lat,p.lng);if(d<bd){bd=d;bi=i}});const p=left.splice(bi,1)[0];o.push(p);cl=p.lat;cg=p.lng}return o}
+// Point-to-point walks (body.walk). v10 ignored this field. When present: stations stay in the route corridor, ordered along the route, and the tour is NOT inserted into tours_generated.
+type LL={lat:number,lng:number};
+type Walk={end:LL,endName:string,corridor:number,samples:LL[],targetM:number|null};
+function parseWalk(b:any):Walk|null{
+ const w=b?.walk; if(!w||typeof w!=="object") return null;
+ const ela=+w.end?.lat, elo=+w.end?.lng;
+ if(!(Math.abs(ela)<=85&&Math.abs(elo)<=180)) return null;
+ const corridor=Math.min(500,Math.max(200,Math.round(+w.corridor_m||350)));
+ const samples:LL[]=[];
+ for(const p of (Array.isArray(w.route)?w.route:[]).slice(0,80)){
+  const la=Array.isArray(p)?+p[0]:+p?.lat, lo=Array.isArray(p)?+p[1]:+p?.lng;
+  if(Math.abs(la)<=85&&Math.abs(lo)<=180) samples.push({lat:+la.toFixed(6),lng:+lo.toFixed(6)});
+ }
+ let targetM:number|null=null;
+ if(Number.isFinite(+w.target_m)&&+w.target_m>=300&&+w.target_m<=40000) targetM=Math.round(+w.target_m);
+ return {end:{lat:+ela.toFixed(6),lng:+elo.toFixed(6)},endName:s(w.end?.name,160),corridor,samples,targetM};
+}
+function distToLine(lat:number,lng:number,line:LL[]){
+ if(!line.length) return {d:1e12,along:0};
+ if(line.length===1) return {d:dist(lat,lng,line[0].lat,line[0].lng),along:0};
+ let best=1e12, along=0, acc=0, edge:string|null=null;
+ const R=6371000, rad=Math.PI/180;
+ for(let i=1;i<line.length;i++){
+  const a=line[i-1], b=line[i];
+  const seg=dist(a.lat,a.lng,b.lat,b.lng);
+  let t=0;
+  if(seg>0.5){
+   const cos=Math.cos((a.lat+b.lat)/2*rad);
+   const bx=(b.lng-a.lng)*rad*cos*R, by=(b.lat-a.lat)*rad*R;
+   const px=(lng-a.lng)*rad*cos*R, py=(lat-a.lat)*rad*R;
+   const den=bx*bx+by*by;
+   t=den>0?Math.max(0,Math.min(1,(px*bx+py*by)/den)):0;
+  }
+  const plat=a.lat+(b.lat-a.lat)*t, plng=a.lng+(b.lng-a.lng)*t;
+  const dd=dist(lat,lng,plat,plng);
+  if(dd<best){best=dd; along=acc+seg*t; edge=(t<=0.02&&i===1)?"start":(t>=0.98&&i===line.length-1)?"end":null}
+  acc+=seg;
+ }
+ return {d:best, along, edge};
+}
+function walkLine(lat:number,lng:number,walk:Walk){return walk.samples.length>=2?walk.samples:[{lat,lng},walk.end]}
+function dedupePts(pts:LL[]){const out:LL[]=[]; for(const p of pts){const prev=out[out.length-1]; if(prev&&dist(prev.lat,prev.lng,p.lat,p.lng)<25) continue; out.push(p)} return out}
+async function findWalkPois(lat:number,lng:number,walk:Walk,cp:any[],kbRaw:any[]){
+ const line=walkLine(lat,lng,walk), corridor=walk.corridor;
+ const kb=kbSplit(kbRaw,lat,lng,(la,lo)=>distToLine(la,lo,line).d<=Math.max(corridor+80,420));
+ const seen=new Set<string>();
+ const ingest=(arr:any[],widest:number)=>{
+  const out:any[]=[];
+  for(const x of arr||[]){
+   const name=s(x?.name,120), la=+x?.lat, lo=+x?.lng;
+   if(!name||!Number.isFinite(la)||!Number.isFinite(lo)||seen.has(name)) continue;
+   const q=distToLine(la,lo,line);
+   if(q.d>widest) continue;
+   if((q.edge==="start"||q.edge==="end")&&q.d>70) continue;
+   seen.add(name);
+   out.push({name,name_en:s(x?.name_en,120),name_he:s(x?.name_he,120),kind:s(x?.kind,40),desc:s(x?.desc,150),wiki:s(x?.wiki,120),lat:+la.toFixed(6),lng:+lo.toFixed(6),d:Math.round(dist(lat,lng,la,lo)),along:Math.round(q.along),off:Math.round(q.d)});
+  }
+  return out;
+ };
+ let src="client-osm";
+ let all=ingest(Array.isArray(cp)?cp.slice(0,160):[], corridor+80);
+ if(all.length<3){
+  const mid=line[Math.floor(line.length/2)];
+  let span=0; for(let i=1;i<line.length;i++) span+=dist(line[i-1].lat,line[i-1].lng,line[i].lat,line[i].lng);
+  const reach=Math.min(8000,Math.round(span/2+corridor+500));
+  const op=await pois(mid.lat,mid.lng,Math.max(1200,reach));
+  if(op&&op.length){const extra=ingest(op,corridor+80); if(extra.length){all=[...all,...extra]; src="overpass+client-osm"}}
+ }
+ if(all.length<3){
+  const mid=line[Math.floor(line.length/2)];
+  const fb=await fallback(mid.lat,mid.lng,6000);
+  const extra=ingest(fb,Math.max(corridor+80,450));
+  if(extra.length){all=[...all,...extra]; src=(src==="client-osm"?"wikipedia+nominatim":src+"+fallback")}
+ }
+ all.sort((a,b)=>a.along-b.along||a.off-b.off);
+ const kbPlaces=kb.places.map(p=>{const q=distToLine(p.lat,p.lng,line); return {...p,along:Math.round(q.along),off:Math.round(q.d)}}).filter(p=>p.off<=corridor+120);
+ const packed=mergeKb(all,kbPlaces).map(p=>{const q=distToLine(p.lat,p.lng,line); return {...p,along:Math.round(q.along),off:Math.round(q.d)}}).filter(p=>p.off<=corridor+150);
+ packed.sort((a,b)=>a.along-b.along||a.off-b.off);
+ const P=packed.slice(0,60).map((p,i)=>({...p,id:i}));
+ return {P,src:src+((kb.places.length||kb.background.length)?"+knowledge":""),rad:corridor,background:kb.background};
+}
+function walkBrief(walk:Walk,lat:number,lng:number,available:number){
+ const line=walkLine(lat,lng,walk);
+ let span=0; for(let i=1;i<line.length;i++) span+=dist(line[i-1].lat,line[i-1].lng,line[i].lat,line[i].lng);
+ const target=walk.targetM||span||2000;
+ let n=target<2200?4:target<3800?5:target<5500?6:7;
+ n=Math.max(3,Math.min(n,available,8));
+ return {n,target,span,line};
+}
 const ST={type:"OBJECT",properties:{poi_id:{type:"INTEGER"},name:{type:"STRING"},where:{type:"STRING"},dir:{type:"STRING"},parents:{type:"STRING"},kids:{type:"STRING"},q:{type:"STRING"},video:{type:"STRING"}},required:["poi_id","name","where","dir","parents","q","video"]};
 Deno.serve(async req=>{
  if(req.method==="OPTIONS") return new Response("ok",{headers:CORS});
@@ -92,15 +182,21 @@ Deno.serve(async req=>{
   const lang=LN[b.lang]?b.lang:"he", dur=[60,90,120].includes(+b.dur)?+b.dur:90, ad=Math.min(10,Math.max(1,+b.adults||2)), kids=Math.min(10,Math.max(0,+b.kids||0));
   const ages=(Array.isArray(b.ages)?b.ages:[]).slice(0,10).map((x:unknown)=>parseInt(String(x))).filter((x:number)=>x>0&&x<18);
   const place=s(b.place,200), n=dur===60?6:dur===90?7:9;
-  dbg.length=0;const {P,src,rad,background}=await findPois(lat,lng,n,b.pois,b.knowledge);
+  const hasWalk=!!(b.walk&&typeof b.walk==="object");
+  const walk=hasWalk?parseWalk(b):null;
+  if(hasWalk&&!walk) return j({error:"bad walk"},400);
+  dbg.length=0;
+  let P:any[], src:string, rad:number, background:any[];
+  if(walk){const w=await findWalkPois(lat,lng,walk,b.pois,b.knowledge); P=w.P; src=w.src; rad=w.rad; background=w.background}
+  else {const f=await findPois(lat,lng,n,b.pois,b.knowledge); P=f.P; src=f.src; rad=f.rad; background=f.background}
   if(P.length<3) return j({error:"not_enough_places",found:P.length,src,dbg:dbg.slice(0,4)},422);
-  const poiPayload=P.map((p:any)=>{const o:any={id:p.id,name:p.name,name_en:p.name_en,kind:p.kind,desc:p.desc,wiki:p.wiki,dist_m:p.d};if(p.curated){o.curated=true;o.facts=p.facts;o.story=p.story;o.source=p.source;if(p.address)o.address=p.address;if(p.aliases?.length)o.aliases=p.aliases}return o});
+  const poiPayload=P.map((p:any)=>{const o:any={id:p.id,name:p.name,name_en:p.name_en,kind:p.kind,desc:p.desc,wiki:p.wiki,dist_m:p.d};if(walk){o.along_m=p.along??null;o.off_m=p.off??null}if(p.curated){o.curated=true;o.facts=p.facts;o.story=p.story;o.source=p.source;if(p.address)o.address=p.address;if(p.aliases?.length)o.aliases=p.aliases}return o});
   const hasCurated=P.some((p:any)=>p.curated);
   const bgNote=background.length?`\nBACKGROUND — trusted city context, NOT stations. Do not assign these a poi_id, do not walk to their coordinates, and do not contradict them. Weave at most one or two sentences into a station only when it genuinely fits, and cite lightly (publisher and year): ${JSON.stringify(background.map((e:any)=>({name:e.name,city:e.city,facts:e.facts,story:e.story,source:e.source,dist_m:e.d})))}\n`:"";
   const curatedNote=hasCurated?`Curated POIs (curated:true) come from a reviewed local knowledge base and are high priority. Treat their facts, story and source as authoritative: prefer including them when they fit the walk, use those facts in the narration, cite the source lightly once (publisher and year, or author and publisher — not a bibliography), and do not contradict them. Do not add dates, names or numbers that are not in those facts or in well-established public history. If a curated fact conflicts with your general knowledge, follow the curated fact.\n`:"";
   const onlyFrom=hasCurated?"ONLY from this list of real places (refer by poi_id; never invent places)":"ONLY from this list of real places from OpenStreetMap (refer by poi_id; never invent places)";
   const parentsRule="90-160 word engaging narration with real, well-established history/facts only. If unsure about a fact, stay general rather than invent dates or numbers."+(hasCurated?" For a curated station, base the narration on the curated facts.":"");
-  const prompt=`You are an expert local walking-tour guide. Build a ${dur}-minute urban WALKING tour near "${place||`${lat},${lng}`}" (start point ${lat},${lng}) for ${ad} adults and ${kids} children${ages.length?` aged ${ages.join(", ")}`:""}.
+  const areaPrompt=`You are an expert local walking-tour guide. Build a ${dur}-minute urban WALKING tour near "${place||`${lat},${lng}`}" (start point ${lat},${lng}) for ${ad} adults and ${kids} children${ages.length?` aged ${ages.join(", ")}`:""}.
 Choose ${Math.min(n,P.length)} stations (fewer if the area is sparse; include beaches, piers, markets, churches, viewpoints if walkable; skip places requiring a vehicle) ${onlyFrom}. Prefer well-known, interesting, publicly accessible places that form a compact walk (total walk ideally under ${dur===60?2:dur===90?3:4} km; dist_m is distance from start) starting near the start point.
 POIS: ${JSON.stringify(poiPayload)}
 ${bgNote}${curatedNote}Write ALL text in ${LN[lang]}${lang==="he"?" (use local names transliterated to Hebrew, with the original name in parentheses once)":""}. For each station:
@@ -109,6 +205,22 @@ ${bgNote}${curatedNote}Write ALL text in ${LN[lang]}${lang==="he"?" (use local n
 - kids: ${kids?"a fun, safe 1-2 sentence task for children (look/count/find), suitable for the ages":"empty string"}.
 - q: an observation question for adults. video: one line script idea for a short station video.
 Also return a tour title.`;
+  let prompt=areaPrompt;
+  if(walk){
+   const brief=walkBrief(walk,lat,lng,P.length);
+   const samples=brief.line.slice(0,36).map(p=>p.lat.toFixed(5)+","+p.lng.toFixed(5)).join("; ");
+   prompt=`You are an expert local walking-tour guide. Build a point-to-point urban WALKING tour FROM the start (${lat},${lng}) TO the fixed end (${walk.end.lat},${walk.end.lng}${walk.endName?`, ${walk.endName}`:""}) for ${ad} adults and ${kids} children${ages.length?` aged ${ages.join(", ")}`:""}. Place context: "${place||"the route"}".
+The walking route is already fixed (about ${(brief.target/1000).toFixed(1)} km). along_m is meters from the start along that route; off_m is meters off the route. Stay inside a corridor of about ${walk.corridor} m. Do not add detours.
+Choose ${brief.n} stations ONLY from this list of real places (refer by poi_id; never invent a place, a name, or coordinates). Spread them from the start toward the end, ordered by along_m. Skip anything that would pull the walker off the route. The start and end addresses are not stations unless they themselves appear in the list.
+ROUTE lat,lng from start to end: ${samples}
+POIS: ${JSON.stringify(poiPayload)}
+${bgNote}${curatedNote}Write ALL text in ${LN[lang]}${lang==="he"?" (use the local Hebrew name, and add the original name in parentheses once only if it is usually known in another language)":""}. For each station:
+- name: station title; where: short location hint; dir: walking direction from the previous station in along_m order (the first dir leaves the start address toward that station).
+- parents: ${parentsRule}
+- kids: ${kids?"a fun, safe 1-2 sentence task for children (look/count/find), suitable for the ages":"empty string"}.
+- q: an observation question for adults. video: one line script idea for a short station video.
+Return the stations already sorted by along_m. Also return a short tour title.`;
+  }
   const key=Deno.env.get("GEMINI_API_KEY");
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`,{method:"POST",headers:{"Content-Type":"application/json"},
    body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0.6,
@@ -120,6 +232,14 @@ Also return a tour title.`;
    .map((x:any)=>({name:s(x.name,120),where:s(x.where,200),dir:s(x.dir,400),parents:s(x.parents),kids:kids?s(x.kids,500):"",q:s(x.q,500),video:s(x.video,300),
     lat:P[x.poi_id].lat,lng:P[x.poi_id].lng,osm:P[x.poi_id].name}));
   if(st.length<3) throw new Error("model returned too few stations");
+  if(walk){
+   const line=walkLine(lat,lng,walk);
+   st=st.map((x:any)=>{const q=distToLine(x.lat,x.lng,line);return {...x,_along:q.along}}).sort((a:any,b:any)=>a._along-b._along).map((x:any,i:number)=>{const {_along,...rest}=x;return {n:i+1,...rest}});
+   const via=dedupePts([{lat,lng},...st.map((x:any)=>({lat:x.lat,lng:x.lng})),{lat:walk.end.lat,lng:walk.end.lng}]);
+   const rt=await route(via);
+   const title=s(out.title,200)||place;
+   return j({id:crypto.randomUUID(),title,place,lat,lng,lang,duration:dur,stations:st,route:rt,pois_found:P.length,poi_source:src,radius:rad,private:true,a2a:true,end:{lat:walk.end.lat,lng:walk.end.lng,name:walk.endName}});
+  }
   st=order(st,lat,lng).map((x,i)=>({n:i+1,...x}));
   const rt=await route(st);
   const title=s(out.title,200)||place;
