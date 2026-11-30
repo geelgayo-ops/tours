@@ -97,7 +97,8 @@ function wrap(name,after){
   };
  }catch(e){}
 }
-function sayOnce(msg){
+const TOAST_KEY='tripme_notrack_toast';
+function showToast(msg){
  try{
   if(typeof toast==='function'){toast(msg);return}
   const t=document.getElementById('toast');
@@ -109,13 +110,22 @@ function sayOnce(msg){
 function applyNotrack(){
  try{
   const q=new URLSearchParams(location.search);
-  if(!q.has('notrack'))return;
-  const v=q.get('notrack');
-  if(v==='1'){try{localStorage.setItem(NO_KEY,'1')}catch(e){}sayOnce('המדידה כבויה במכשיר הזה')}
-  else if(v==='0'){try{localStorage.removeItem(NO_KEY)}catch(e){}sayOnce('המדידה הופעלה מחדש')}
-  q.delete('notrack');
-  const search=q.toString();
-  try{history.replaceState(history.state,'',location.pathname+(search?'?'+search:'')+location.hash)}catch(e){}
+  if(q.get('notrack')==='1'||q.get('notrack')==='0'){
+   const off=q.get('notrack')==='1';
+   try{if(off)localStorage.setItem(NO_KEY,'1');else localStorage.removeItem(NO_KEY)}catch(e){}
+   const msg=off?'המדידה כבויה במכשיר הזה':'המדידה הופעלה מחדש';
+   try{sessionStorage.setItem(TOAST_KEY,msg)}catch(e){}
+   showToast(msg);
+   q.delete('notrack');
+   const search=q.toString();
+   try{history.replaceState(history.state,'',location.pathname+(search?'?'+search:'')+location.hash)}catch(e){}
+  }
+  let pending='';
+  try{pending=sessionStorage.getItem(TOAST_KEY)||''}catch(e){}
+  if(pending&&!new URLSearchParams(location.search).has('notrack'))showToast(pending);
+  let reloading=false;
+  try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('controllerchange',function(){reloading=true})}catch(e){}
+  setTimeout(function(){if(!reloading){try{sessionStorage.removeItem(TOAST_KEY)}catch(e){}}},1200);
  }catch(e){}
 }
 function boot(){
