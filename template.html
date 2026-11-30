@@ -70,11 +70,12 @@ function loadTour(t){if(!TOURS[t])t='talpiot';TOUR=t;const T=TOURS[t];STATIONS=T
  const p=st.tours[t]||{visited:[],cur:1};st.visited=p.visited;st.cur=p.cur;st.radius=p.radius||T.radius||30;lastAuto=null;
  layer.clearLayers();markers={};hide('card');hide('list');
  line=L.polyline(ROUTE?ROUTE.coords:STATIONS.map(s=>[s.lat,s.lng]),{color:'#c2410c',weight:5,opacity:.8,dashArray:ROUTE?null:'8 8'}).addTo(layer);
+ if(T.skip&&T.skip.length>1){L.polyline(T.skip,{color:'#64748b',weight:4,opacity:.75,dashArray:'7 7'}).addTo(layer);const o=T.skip[0];L.circleMarker(o,{radius:6,color:'#fff',weight:2,fillColor:'#64748b',fillOpacity:1}).addTo(layer).bindTooltip('התחלה מקורית',{permanent:true,direction:'top'})}
  const placed=[];STATIONS.forEach(s=>{let la=s.lat,ln=s.lng,k=placed.filter(p=>map.distance(p,[s.lat,s.lng])<15).length;
   if(k){const a=k*Math.PI/2+Math.PI/4,d=12;la+=d*Math.sin(a)/111320;ln+=d*Math.cos(a)/(111320*Math.cos(s.lat*Math.PI/180))}placed.push([s.lat,s.lng]);
   markers[s.n]=L.marker([la,ln],{icon:icon(s),zIndexOffset:s.n*10}).addTo(layer).on('click',e=>{L.DomEvent.stopPropagation(e);markerTap(s.n)})});
  document.querySelector('header h1').textContent=T.title;document.title=T.title.replace(/^\S+\s/,'');
- map.invalidateSize();map.fitBounds(line.getBounds(),{padding:[40,40]});save();refresh()}
+ map.invalidateSize();const bnds=line.getBounds();if(T.skip&&T.skip.length>1)T.skip.forEach(p=>bnds.extend(p));map.fitBounds(bnds,{padding:[40,40]});save();refresh()}
 const refresh=()=>{STATIONS.forEach(s=>markers[s.n].setIcon(icon(s)));renderList()};
 const byN=n=>STATIONS.find(s=>s.n===n);
 function openCard(n,auto){const s=byN(n);openN=n;st.cur=n;save();hide('list');hide('menu');
