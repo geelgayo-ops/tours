@@ -6,7 +6,7 @@ R('<input type="text" id="hq" placeholder="🔍 חיפוש סיור לפי מק�
 '<div class="fld" style="margin-top:14px"><b>📋 בחרו סיור מוכן</b><select id="hSel" onchange="renderHome()"></select><div id="hList"></div></div>')
 R('<small style="color:#999">v4</small>','<small style="color:#999">v5</small>')
 R("VER='tours-4'","VER='tours-5'")
-R("function renderHome(){",r"""const CITY={talpiot:'חיפה – שוק תלפיות',tlv:'תל אביב – העיר הלבנה',germancolony:'חיפה – המושבה הגרמנית',hadar:'חיפה – הדר הכרמל',jaffa:'תל אביב-יפו – יפו העתיקה',mahaneyehuda:'ירושלים – שוק מחנה יהודה',jerusalem_hanukkah:'ירושלים – אור בעיר העתיקה',telaviv_hanukkah:'תל אביב – חנוכה בעיר',haifa_hanukkah:'חיפה – חג האורים'};
+R("function renderHome(){",r"""const CITY={talpiot:'חיפה – שוק תלפיות',tlv:'תל אביב – העיר הלבנה',germancolony:'חיפה – המושבה הגרמנית',hadar:'חיפה – הדר הכרמל',jaffa:'תל אביב-יפו – יפו העתיקה',mahaneyehuda:'ירושלים – שוק מחנה יהודה',jerusalem_hanukkah:'ירושלים – אור בעיר העתיקה',telaviv_hanukkah:'תל אביב – חנוכה בעיר',haifa_hanukkah:'חיפה – חג האורים',tlv_ichilov_bavli:'תל אביב – מאיכילוב לבבלי'};
 function dname(k){if(CITY[k])return CITY[k];const T=TOURS[k];const pl=String(T.name||'').split(',')[0].trim();return pl+' – '+String(T.title).replace(/^🌍\s*/,'')}
 function tourLL(k){const T=TOURS[k];if(!T)return null;const s=T.stations&&T.stations[0];if(s&&Number.isFinite(+s.lat)&&Number.isFinite(+s.lng))return [+s.lat,+s.lng];const c=T.route&&T.route.coords&&T.route.coords[0];if(c&&Number.isFinite(+c[0])&&Number.isFinite(+c[1]))return [+c[0],+c[1]];if(Number.isFinite(+T.lat)&&Number.isFinite(+T.lng))return [+T.lat,+T.lng];return null}
 function inIL(k){const p=tourLL(k);return !!p&&p[0]>=29.4&&p[0]<=33.4&&p[1]>=34.2&&p[1]<=35.9}
