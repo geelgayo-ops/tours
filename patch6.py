@@ -6,5 +6,7 @@ if 'src="beta.js"' not in t:
     if anchor not in t:
         anchor='</script>\n</body></html>'
     assert anchor in t, 'beta script anchor missing'
-    t=t.replace(anchor,'</script>\n<script src="beta.js"></script>\n</body></html>',1)
+    t=t.replace(anchor,'</script>\n<script src="beta.js"></script>\n<script src="track.js"></script>\n</body></html>',1)
+if 'src="track.js"' not in t and 'src="beta.js"' in t:
+    t=t.replace('<script src="beta.js"></script>','<script src="beta.js"></script>\n<script src="track.js"></script>',1)
 open('index.html','w',encoding='utf-8').write(t)
