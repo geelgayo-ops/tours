@@ -2,16 +2,16 @@ const GK='tours_gen_v1';let GEN=JSON.parse(localStorage.getItem(GK)||'{}');
 function regGen(g){TOURS['gen:'+g.id]={name:g.place||g.title,title:'🌍 '+g.title,stations:g.stations,route:g.route?{coords:g.route.coords,dist:g.route.dist}:null,gen:1,lat:g.lat,lng:g.lng,skip:g.skip||null};AREAS['gen:'+g.id]=(g.a2a&&g.place&&g.title)?(g.place+' – '+g.title):(g.place||g.title)}
 Object.values(GEN).forEach(regGen);
 function renderMyGen(){$('myGen').innerHTML=Object.values(GEN).map(g=>`<option value="gen:${g.id}">🌍 ${g.title}</option>`).join('');$('myGen').style.display=Object.keys(GEN).length?'':'none'}
-const UA_H={'Accept-Language':'en'};
+function geoUA(){return {'Accept-Language':(typeof su!=='undefined'&&su&&su.lang==='en')?'en':'he,en'}}
 function havM(a,b,c,d){const R=6371000,r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.sqrt(x*x+y*y)*R}
 function knowledgeNear(la,lo){const kb=(typeof KNOWLEDGE==="object"&&KNOWLEDGE)||{},rad=+kb.radius_m||1500;
  return (kb.entries||[]).filter(e=>e&&e.name&&Number.isFinite(+e.lat)&&Number.isFinite(+e.lng)&&havM(la,lo,+e.lat,+e.lng)<=rad).map(e=>({id:e.id,type:e.type==='background'?'background':'place',name:e.name,aliases:e.aliases||[],lat:+e.lat,lng:+e.lng,city:e.city||'',neighborhood:e.neighborhood||'',address:e.address||'',facts:e.facts||[],story:e.story||'',source:e.source||null}))}
 async function geoSearch(){const q=$('gq').value.trim();if(!q)return;$('gRes').textContent='מחפש…';
- try{const r=await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='+encodeURIComponent(q),{headers:UA_H})).json();
+ try{const r=await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='+encodeURIComponent(q),{headers:geoUA()})).json();
   window._gr=r;$('gRes').innerHTML=r.length?r.map((x,i)=>`<div class="gr" onclick="pickLoc(+_gr[${i}].lat,+_gr[${i}].lon,_gr[${i}].display_name)">📍 ${x.display_name}</div>`).join(''):'לא נמצא – נסו ניסוח אחר באנגלית'}catch(e){$('gRes').textContent='שגיאת חיפוש'}}
 function useGps(){if(!navigator.geolocation){toast('אין GPS בדפדפן');return}$('gSel').textContent='מאתר מיקום…';
  navigator.geolocation.getCurrentPosition(async p=>{const la=p.coords.latitude,lo=p.coords.longitude;let nm=`${la.toFixed(4)}, ${lo.toFixed(4)}`;
-  try{const r=await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${la}&lon=${lo}`,{headers:UA_H})).json();if(r.display_name)nm=r.display_name}catch(e){}
+  try{const r=await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${la}&lon=${lo}`,{headers:geoUA()})).json();if(r.display_name)nm=r.display_name}catch(e){}
   pickLoc(la,lo,nm)},e=>{$('gSel').textContent='';toast('אין גישה למיקום: '+e.message)},{enableHighAccuracy:true,timeout:20000})}
 async function pickLoc(la,lo,nm){su.loc={lat:la,lng:lo,name:String(nm).split(',').slice(0,3).join(',').trim()};$('gRes').innerHTML='';
  if(su.lang!=='he'&&su.lang!=='en')su.lang='he';renderSetup();if(!SB)return;
@@ -26,7 +26,7 @@ async function clientPois(la,lo){const out=[],seen=new Set(),add=(name,lat,lng,k
  if(out.length<8){try{const w=await (await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${la}|${lo}&gsradius=6000&gslimit=50&format=json&origin=*`)).json();(w.query?.geosearch||[]).forEach(g=>add(g.title,g.lat,g.lon,'wikipedia','en:'+g.title))}catch(e){}
   const dy=.04,dx=.04/Math.cos(la*Math.PI/180),vb=`${lo-dx},${la+dy},${lo+dx},${la-dy}`;
   for(const k of ['museum','monument','church','market','park','plaza','beach','viewpoint','pier','town hall']){try{$('busyT').textContent='מחפשים מקומות בסביבה… ('+k+')';
-   (await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&bounded=1&viewbox=${vb}&q=${encodeURIComponent(k)}`,{headers:UA_H})).json()).forEach(x=>{if(!/resort|hotel|guest_house|hostel|restaurant/.test(x.type))add(x.name,+x.lat,+x.lon,x.type)})}catch(e){}await new Promise(r=>setTimeout(r,1000))}}
+   (await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&bounded=1&viewbox=${vb}&q=${encodeURIComponent(k)}`,{headers:geoUA()})).json()).forEach(x=>{if(!/resort|hotel|guest_house|hostel|restaurant/.test(x.type))add(x.name,+x.lat,+x.lon,x.type)})}catch(e){}await new Promise(r=>setTimeout(r,1000))}}
  window.__lastPois=out;return out}
 async function genTour(){if(!su.loc){toast('בחרו מיקום נוכחי או חפשו מקום');return null}
  $('busy').style.display='flex';$('busyT').textContent='מחפשים מקומות בסביבה…';
