@@ -172,8 +172,11 @@ Deno.serve(async req=>{
  if(req.method==="OPTIONS") return new Response("ok",{headers:CORS});
  try{
   const url=Deno.env.get("SUPABASE_URL")!, admin=createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const auth=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
-  let uid:string|null=null; try{const {data}=await admin.auth.getUser(auth); uid=data?.user?.id||null}catch(_){}
+  // Publishable keys are not user JWTs. getUser on one fails and used to leave user_id null even for a signed-in browser.
+  const raw=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+  const token=raw&&!raw.startsWith("sb_")&&raw.split(".").length===3?raw:"";
+  let uid:string|null=null;
+  if(token){try{const {data,error}=await admin.auth.getUser(token); if(!error) uid=data?.user?.id||null}catch(_){}}
   const ip=(req.headers.get("x-forwarded-for")||"").split(",")[0].trim()||"unknown";
   const {error:rl}=await admin.rpc("bump_tour_ai",{key:uid?"u:"+uid:"ip:"+ip,lim:uid?LIM_USER:LIM_IP});
   if(rl) return j({error:rl.message.includes("rate_limit")?"rate_limit":"usage_error"},429);
@@ -243,7 +246,10 @@ Return the stations already sorted by along_m. Also return a short tour title.`;
   st=order(st,lat,lng).map((x,i)=>({n:i+1,...x}));
   const rt=await route(st);
   const title=s(out.title,200)||place;
-  const {data:row,error}=await admin.from("tours_generated").insert({user_id:uid,place,lat,lng,lang,duration:dur,title,stations:st,route:rt,model:MODEL}).select("id,created_at").single();
+  const dev=typeof b.device_id==="string"?b.device_id.trim():"";
+  const device_id=/^[A-Za-z0-9_-]{8,80}$/.test(dev)?dev:null;
+  const notrack=b.notrack===true;
+  const {data:row,error}=await admin.from("tours_generated").insert({user_id:uid,device_id,notrack,place,lat,lng,lang,duration:dur,title,stations:st,route:rt,model:MODEL}).select("id,created_at").single();
   if(error) throw new Error(error.message);
   return j({id:row.id,title,place,lat,lng,lang,duration:dur,stations:st,route:rt,pois_found:P.length,poi_source:src,radius:rad});
  }catch(e){return j({error:String((e as Error).message||e)},500)}

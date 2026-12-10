@@ -5,7 +5,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,Arial,sans-serif}
-#map{position:absolute;inset:56px 0 0 0}
+#map{position:absolute;inset:56px 0 0 0;direction:ltr}
 header{position:fixed;top:0;left:0;right:0;height:56px;background:#c2410c;color:#fff;display:flex;align-items:center;gap:8px;padding:0 10px;z-index:1000}
 header h1{font-size:16px;margin:0;flex:1}
 button{font:inherit;border:0;border-radius:10px;padding:8px 12px;background:#fff;color:#c2410c;font-weight:600;cursor:pointer}
@@ -33,7 +33,7 @@ label{font-size:14px}
 .note{background:#fef3c7;border:2px solid #f59e0b;border-radius:12px;padding:12px;font-weight:600;line-height:1.5}
 .ages input{width:60px;margin:4px}#notice{font-size:13px;color:#b45309;margin-top:6px}
 #chip{position:fixed;bottom:14px;right:10px;left:10px;z-index:900;background:#fff;border-radius:20px;box-shadow:0 2px 8px #0004;padding:6px 8px 6px 12px;display:flex;align-items:center;gap:8px;font-size:13px}
-#chip span{flex:1}#chip button{padding:5px 10px;border:1px solid #c2410c}
+#chip span{flex:1;min-width:0;overflow-wrap:anywhere}#chip button{padding:5px 10px;border:1px solid #c2410c}
 </style></head><body>
 <header><h1>🧺 שוק תלפיות – סיור משפחתי</h1><button id="bList">תחנות</button><button id="bMenu">⚙️</button></header>
 <div id="setup" class="hidden"><h2>🧭 בואו נתכנן את הסיור</h2>
@@ -54,7 +54,7 @@ label{font-size:14px}
 <div class="sheet" id="list"></div>
 <div class="sheet" id="menu"></div>
 <script>
-let openN=null,lastAuto=null;
+let openN=null,lastAuto=null,lastFix=null;
 const KNOWLEDGE=/*K*/;
 const TOURS={talpiot:{name:'שוק תלפיות, חיפה',title:'🧺 שוק תלפיות – סיור משפחתי',stations:/*S*/,route:/*R*/},tlv:{name:'תל אביב – העיר הלבנה',title:'🏛️ העיר הלבנה – סיור באוהאוס',stations:/*S2*/,route:/*R2*/},germancolony:{name:'המושבה הגרמנית, חיפה',title:'🏘️ המושבה הגרמנית – חיפה',stations:/*S3*/,route:/*R3*/},jaffa:{name:'יפו העתיקה',title:'⚓ יפו העתיקה',stations:/*S4*/,route:/*R4*/},mahaneyehuda:{name:'שוק מחנה יהודה, ירושלים',title:'🍎 שוק מחנה יהודה',radius:40,stations:/*S5*/,route:/*R5*/},hadar:{name:'הדר הכרמל, חיפה',title:'🏙️ הדר הכרמל – סיור משפחתי',stations:/*S6*/,route:/*R6*/},jerusalem_hanukkah:{name:'אור בעיר העתיקה, ירושלים',title:'🕎 אור בעיר העתיקה – סיור חנוכה בירושלים',stations:/*S7*/,route:/*R7*/},telaviv_hanukkah:{name:'חנוכה בעיר, תל אביב',title:'🕎 מצעד האור – חנוכה בתל אביב, מהגימנסיה אל כיכר רבין',stations:/*S8*/,route:/*R8*/},haifa_hanukkah:{name:'חג האורים, חיפה',title:'🕎 חנוכייה, עץ וסהר – חג האורים בחיפה',stations:/*S9*/,route:/*R9*/},tlv_ichilov_bavli:{name:'תל אביב – מאיכילוב לבבלי',title:'🚶 מאיכילוב לבבלי – סיור בצפון תל אביב',stations:/*S10*/,route:/*R10*/},haifa_christmas:{name:'חיפה – כריסמס בעיר התחתית',title:'🎄 כריסמס בעיר התחתית של חיפה – סיור כנסיות ואורות',stations:/*S11*/,route:/*R11*/},jerusalem_christmas:{name:'ירושלים – כריסמס ברובע הנוצרי',title:'🎄 כריסמס ברובע הנוצרי – סיור מהשער החדש לשער יפו',stations:/*S12*/,route:/*R12*/},nazareth_christmas:{name:'נצרת – כריסמס בעיר הבשורה',title:'🎄 כריסמס בעיר הבשורה – סיור בנצרת',stations:/*S13*/,route:/*R13*/}};let STATIONS,ROUTE,TOUR;
 const LS='talpiot_tour_v1';
@@ -75,7 +75,8 @@ function loadTour(t){if(!TOURS[t])t='talpiot';TOUR=t;const T=TOURS[t];STATIONS=T
   if(k){const a=k*Math.PI/2+Math.PI/4,d=12;la+=d*Math.sin(a)/111320;ln+=d*Math.cos(a)/(111320*Math.cos(s.lat*Math.PI/180))}placed.push([s.lat,s.lng]);
   markers[s.n]=L.marker([la,ln],{icon:icon(s),zIndexOffset:s.n*10}).addTo(layer).on('click',e=>{L.DomEvent.stopPropagation(e);markerTap(s.n)})});
  document.querySelector('header h1').textContent=T.title;document.title=T.title.replace(/^\S+\s/,'');
- map.invalidateSize();const bnds=line.getBounds();if(T.skip&&T.skip.length>1)T.skip.forEach(p=>bnds.extend(p));map.fitBounds(bnds,{padding:[40,40]});save();refresh()}
+ if(lastFix){const q=nearestStop([lastFix.lat,lastFix.lng]);if(!(q.best&&q.bd<=FAR_M))hideMe()}
+ map.invalidateSize();const bnds=line.getBounds();if(T.skip&&T.skip.length>1)T.skip.forEach(p=>bnds.extend(p));map.fitBounds(bnds,{padding:[40,40]});save();refresh();if(lastFix)onPos(lastFix.lat,lastFix.lng,lastFix.acc)}
 const refresh=()=>{STATIONS.forEach(s=>markers[s.n].setIcon(icon(s)));renderList()};
 const byN=n=>STATIONS.find(s=>s.n===n);
 function openCard(n,auto){const s=byN(n);openN=n;st.cur=n;save();hide('list');hide('menu');
@@ -108,12 +109,20 @@ function renderMenu(){$('menu').innerHTML=`<button class="close" onclick="hide('
  $('rad').oninput=e=>{st.radius=+e.target.value;$('rv').textContent=st.radius;save();circ&&circ.setRadius(st.radius)}}
 $('bList').onclick=showList;$('bMenu').onclick=()=>{hide('card');hide('list');renderMenu();show('menu')};
 let me=null,circ=null,watch=null;
-function onPos(lat,lng,acc){const ll=[lat,lng];
- if(!me){me=L.marker(ll,{icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div class="me"></div>'}),zIndexOffset:1000}).addTo(map)}else me.setLatLng(ll);
- me.getElement()&&me.getElement().firstChild.classList.toggle('sim',st.sim);
- let best=null,bd=1e9;STATIONS.forEach(s=>{const d=map.distance(ll,[s.lat,s.lng]);if(d<bd){bd=d;best=s}});
- if(bd<=st.radius){status(`📍 אתם בתחנה ${best.n}: ${best.name}`);if(lastAuto!==best.n){lastAuto=best.n;markVisited(best.n);openCard(best.n,true)}}
- else{if(bd>st.radius*1.5)lastAuto=null;const c=byN(st.cur)||best;status(`${st.sim?'🧪 הדגמה · ':''}${Math.round(map.distance(ll,[c.lat,c.lng]))} מ' לתחנה ${c.n}: ${c.name}${acc?` (דיוק ±${Math.round(acc)} מ')`:''}`)}}
+const FAR_M=20000;
+function iso(s){return '\u2068'+String(s??'')+'\u2069'}
+function fmtM(m){m=Math.max(0,Math.round(+m||0));if(m>=10000){const km=Math.round(m/1000);return 'כ־'+String(km).replace(/\B(?=(\d{3})+(?!\d))/g,',')+' ק"מ'}if(m>=1000)return 'כ־'+(Math.round(m/100)/10).toFixed(1)+' ק"מ';return m+" מ'"}
+function hideMe(){if(me){try{map.removeLayer(me)}catch(e){}me=null}}
+function showMe(ll){if(!me)me=L.marker(ll,{icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div class="me"></div>'}),zIndexOffset:1000}).addTo(map);else me.setLatLng(ll);const el=me.getElement&&me.getElement();if(el&&el.firstChild)el.firstChild.classList.toggle('sim',!!st.sim)}
+function nearestStop(ll){let best=null,bd=1e9;(STATIONS||[]).forEach(s=>{const d=map.distance(ll,[s.lat,s.lng]);if(d<bd){bd=d;best=s}});return {best,bd}}
+function onPos(lat,lng,acc){const ll=[lat,lng];lastFix={lat:lat,lng:lng,acc:acc||0};
+ const q=nearestStop(ll),best=q.best,bd=q.bd;
+ if(!(best&&bd<=FAR_M)){hideMe();status((st.sim?'🧪 הדגמה · ':'')+'אתם רחוקים מהסיור'+(best?' ('+fmtM(bd)+')':'')+'. המפה מציגה את המסלול. אפשר לפתוח תחנות, או להפעיל מצב הדגמה ב-⚙️ כדי לצעוד על המפה.');return}
+ showMe(ll);
+ if(bd<=st.radius){status('📍 אתם בתחנה '+best.n+': '+iso(best.name));if(lastAuto!==best.n){lastAuto=best.n;markVisited(best.n);openCard(best.n,true);return}}
+ if(bd>st.radius*1.5)lastAuto=null;
+ const c=byN(st.cur)||best;const d=map.distance(ll,[c.lat,c.lng]);
+ status((st.sim?'🧪 הדגמה · ':'')+fmtM(d)+' לתחנה '+c.n+': '+iso(c.name)+(acc?' (דיוק ±'+Math.round(acc)+" מ')":''))}
 function setupGeo(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null}
  if(st.sim){status('🧪 מצב הדגמה: הקישו על המפה כדי "ללכת"');return}
  if(!navigator.geolocation){status('הדפדפן לא תומך במיקום – הפעילו מצב הדגמה ב-⚙️');return}
@@ -141,7 +150,11 @@ function openSetup(){hide('card');hide('list');hide('menu');su=JSON.parse(JSON.s
 function startTour(){su.area=$('sArea').value;if(su.kids>0)su.showKids=true;loadTour(su.area);st.setup=JSON.parse(JSON.stringify(su));save();$('setup').classList.add('hidden');renderChip();setTimeout(()=>map.invalidateSize(),50)}
 function kidsOn(){return !st.setup||st.setup.kids>0||st.setup.showKids}
 function renderChip(){const s=st.setup;if(!s){$('chip').style.display='none';return}$('chip').style.display='';
- const ag=s.ages.filter(Boolean);$('chipTxt').textContent=`📍 ${AREAS[s.area]} · ⏱️ ${DURS.find(d=>d[0]===s.dur)[1]} · 🗣️ ${LANGS.find(l=>l[0]===s.lang)[1]} · 👤${s.adults} 🧒${s.kids}${ag.length?' ('+ag.join(', ')+')':''}`}
+ const ag=(s.ages||[]).filter(Boolean);const dur=(DURS.find(d=>d[0]===s.dur)||[])[1]||'';const lang=(LANGS.find(l=>l[0]===s.lang)||[])[1]||'';
+ const safe=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const ages=ag.length?' (<span dir="ltr" style="unicode-bidi:isolate">'+safe(ag.join(', '))+'</span>)':'';
+ const people='👤'+(s.adults||0)+' 🧒'+(s.kids||0)+ages;
+ $('chipTxt').innerHTML='<span dir="auto" style="display:block;unicode-bidi:isolate">'+safe(AREAS[s.area]||'')+'</span><span dir="rtl" style="display:block;unicode-bidi:isolate">'+safe(dur)+' · '+safe(lang)+' · '+people+'</span>'}
 renderChip();openSetup();
 loadTour((st.setup&&st.setup.area)||'talpiot');setupGeo();
 </script></body></html>
