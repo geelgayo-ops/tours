@@ -129,6 +129,7 @@ function applyNotrack(){
  }catch(e){}
 }
 function boot(){
+ try{getSessionId()}catch(e){}
  applyNotrack();
  wrap('showHome',function(){trackScreen()});
  wrap('openTourSetup',function(){trackScreen()});
@@ -151,5 +152,7 @@ function boot(){
  trackScreen();
 }
 try{boot()}catch(e){}
+window.tripmeDeviceId=getSessionId;
+window.tripmeNotrack=optedOut;
 window.track=track;
 })();

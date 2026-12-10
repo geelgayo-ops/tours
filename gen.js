@@ -28,12 +28,24 @@ async function clientPois(la,lo){const out=[],seen=new Set(),add=(name,lat,lng,k
   for(const k of ['museum','monument','church','market','park','plaza','beach','viewpoint','pier','town hall']){try{$('busyT').textContent='מחפשים מקומות בסביבה… ('+k+')';
    (await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&bounded=1&viewbox=${vb}&q=${encodeURIComponent(k)}`,{headers:geoUA()})).json()).forEach(x=>{if(!/resort|hotel|guest_house|hostel|restaurant/.test(x.type))add(x.name,+x.lat,+x.lon,x.type)})}catch(e){}await new Promise(r=>setTimeout(r,1000))}}
  window.__lastPois=out;return out}
+function tourDevice(){try{if(typeof tripmeDeviceId==='function')return tripmeDeviceId()}catch(e){}
+ const k='tripme_session_id';let id=null;try{id=localStorage.getItem(k)}catch(e){}
+ if(!id){id=(crypto.randomUUID&&crypto.randomUUID())||String(Date.now());try{localStorage.setItem(k,id)}catch(e){}}return id}
+function tourNotrack(){try{return localStorage.getItem('tripme_notrack')==='1'}catch(e){return false}}
+async function tourCall(body){body=body||{};body.device_id=tourDevice();body.notrack=tourNotrack();
+ const headers={};
+ try{if(SB){let {data}=await SB.auth.getSession();let s=data&&data.session;
+  if(s&&s.expires_at&&s.expires_at*1000<Date.now()+60000){const r=await SB.auth.refreshSession();if(r&&r.data&&r.data.session)s=r.data.session}
+  if(s&&s.access_token)headers.Authorization='Bearer '+s.access_token}}catch(e){}
+ try{if(typeof track==='function')track('tour_generate',{path:(location.pathname+'#generate').slice(0,500),lang:body.lang||null})}catch(e){}
+ return SB.functions.invoke('tour-ai',{body,headers})}
 async function genTour(){if(!su.loc){toast('בחרו מיקום נוכחי או חפשו מקום');return null}
  $('busy').style.display='flex';$('busyT').textContent='מחפשים מקומות בסביבה…';
  try{const pois=await clientPois(su.loc.lat,su.loc.lng);$('busyT').textContent='כותבים את ההדרכה לכל תחנה…';
   const knowledge=knowledgeNear(su.loc.lat,su.loc.lng);
-  const {data,error}=await SB.functions.invoke('tour-ai',{body:{lat:su.loc.lat,lng:su.loc.lng,place:su.loc.name,dur:su.dur,lang:su.lang==='en'?'en':'he',adults:su.adults,kids:su.kids,ages:su.ages,pois,knowledge}});
+  const {data,error}=await tourCall({lat:su.loc.lat,lng:su.loc.lng,place:su.loc.name,dur:su.dur,lang:su.lang==='en'?'en':'he',adults:su.adults,kids:su.kids,ages:su.ages,pois,knowledge});
   if(error||!data||data.error){let m=data&&data.error;try{m=m||(await error.context.json()).error}catch(e){}window.__genErr=m||String(error);
    toast(m==='rate_limit'?'הגעתם למגבלת הסיורים היומית – נסו מחר':m==='not_enough_places'?'לא נמצאו מספיק מקומות מעניינים בסביבה – נסו מקום אחר':'יצירת הסיור נכשלה, נסו שוב');return null}
+  try{if(typeof track==='function')track('tour_generated',{path:(location.pathname+'#generate').slice(0,500),tourId:'gen:'+data.id,lang:data.lang||su.lang})}catch(e){}
   GEN[data.id]=data;localStorage.setItem(GK,JSON.stringify(GEN));regGen(data);window.__gen=data;return 'gen:'+data.id}
  catch(e){window.__genErr=String(e);toast('יצירת הסיור נכשלה: '+e.message);return null}finally{$('busy').style.display='none'}}

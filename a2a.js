@@ -461,7 +461,7 @@ async function a2aGenerate(){
   if(!SB){a2aErr('אין חיבור לשרת הסיורים. בדקו את הרשת ונסו שוב.');return null}
   $('busyT').textContent='כותבים את ההדרכה לכל תחנה…';
   const body={lat:start.lat,lng:start.lng,place:clipLabel((city?city+': ':'')+'מ'+readableAddr(start)+' ל'+readableAddr(end),180),dur,lang:su.lang==='en'?'en':'he',adults:su.adults,kids:su.kids,ages:su.ages,pois,knowledge,walk:{end:{lat:end.lat,lng:end.lng,name:readableAddr(end)},corridor_m:280,target_m:Math.round(route.dist),route:sampleLine(route.coords,36)}};
-  const {data,error}=await SB.functions.invoke('tour-ai',{body});
+  const {data,error}=await tourCall(body);
   if(error||!data||data.error){let m=data&&data.error;try{m=m||(await error.context.json()).error}catch(e){}window.__genErr=m||String(error);
    a2aErr(m==='rate_limit'?'הגעתם למגבלת הסיורים היומית – נסו מחר':m==='not_enough_places'?'לא נמצאו מספיק מקומות מעניינים לאורך המסלול – נסו מסלול אחר':'יצירת הסיור נכשלה ('+(m||'שגיאת שרת')+'), נסו שוב');return null}
   const raw=(data.stations||[]).filter(s=>Number.isFinite(+s.lat)&&Number.isFinite(+s.lng));
@@ -478,6 +478,7 @@ async function a2aGenerate(){
   const id=(data.id)||(crypto.randomUUID?crypto.randomUUID():('a2a-'+Date.now()));
   const title='מ'+shortPlace(start)+' ל'+shortPlace(end);
   const saved={id,title,place:city||'סיור',lat:start.lat,lng:start.lng,lang:body.lang,duration:dur,stations,route:{coords,dist,dur:Math.round(sec/60)},skip:A2A.moved&&A2A.skip?slimCoords(A2A.skip):null,a2a:1,private:!!(data&&data.private===true),from:readableAddr(A2A.from),to:readableAddr(end)};
+  try{if(typeof track==='function')track('tour_generated',{path:(location.pathname+'#generate').slice(0,500),tourId:'gen:'+id,lang:body.lang})}catch(e){}
   GEN[id]=saved;localStorage.setItem(GK,JSON.stringify(GEN));regGen(saved);
   window.__gen=saved;
   try{status(`המסלול: ${hebKm(dist)}, ${hebTime(sec)} הליכה`)}catch(e){}
