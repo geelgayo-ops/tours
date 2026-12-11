@@ -129,12 +129,18 @@ header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 button:focus-visible,.choices label:focus-within,.stars label:focus-within,a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
 #betaPopTitle:focus,#betaSafeTitle:focus,#betaPage h1:focus{outline:none}
 #betaPage .go{width:100%;min-height:48px;font-size:17px;margin-top:8px}
+#homeFbBtn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:10px;padding:16px;font-size:19px;font-weight:800;min-height:56px;background:#fff;color:#c2410c;border:2px solid #c2410c;border-radius:14px;box-shadow:0 3px 10px #c2410c33}
+#endFbBtn{display:block;width:100%;margin:10px 0 6px;min-height:56px;padding:14px 16px;font-size:19px;font-weight:800;border-radius:14px;box-shadow:0 3px 10px #c2410c44}
+#betaPage a.mail{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin-top:12px;padding:12px 16px;font-size:18px;font-weight:800;background:#c2410c;color:#fff;border-radius:12px;text-decoration:none;box-sizing:border-box}
+#fbDoneClose{width:100%;min-height:48px;margin-top:8px;font-size:17px;background:#fff;color:#c2410c;border:1px solid #c2410c}
 `;
   document.head.appendChild(s);
 }
 
 let safetyResolve=null;
 let pageOpener=null;
+let fbTourSnap=null;
+let armTourSnap=false;
 
 function syncInert(){
   const pageOn=el('betaPage').classList.contains('open');
@@ -209,6 +215,8 @@ function closeBetaPage(){
   if(!page.classList.contains('open')) return;
   page.classList.remove('open');
   page.querySelector('.scroll').innerHTML='';
+  fbTourSnap=null;
+  armTourSnap=false;
   syncInert();
   if(pageOpener&&pageOpener.focus){try{pageOpener.focus()}catch(e){}}
   pageOpener=null;
@@ -216,9 +224,38 @@ function closeBetaPage(){
 function choiceHtml(name, options){
   return '<div class="choices">'+options.map(o=>`<label><input type="radio" name="${name}" value="${o.replace(/"/g,'&quot;')}"><span>${o}</span></label>`).join('')+'</div>';
 }
+function escHtml(s){
+  return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function tourLabel(key){
+  const id=String(key);
+  let name=id, title=id;
+  try{
+    const T=typeof TOURS!=='undefined'&&TOURS&&TOURS[key];
+    if(T){name=String(T.name||T.title||id);title=String(T.title||T.name||id)}
+  }catch(e){}
+  return {key:id, name:name, title:title};
+}
+function tourFinishedNow(){
+  try{
+    if(typeof TOUR!=='string'||!TOUR) return false;
+    if(typeof STATIONS==='undefined'||!STATIONS||!STATIONS.length) return false;
+    if(typeof st==='undefined'||!st||!st.visited) return false;
+    if(typeof RVT!=='undefined'&&RVT&&RVT!==TOUR) return false;
+    if(st.visited.length>=STATIONS.length) return true;
+    const last=STATIONS[STATIONS.length-1];
+    return !!(last&&st.visited.indexOf(last.n)>=0&&st.cur===last.n);
+  }catch(e){return false}
+}
 function feedbackHtml(){
   const stars=[1,2,3,4,5].map(n=>`<label class="star"><input type="radio" name="stars" value="${n}"><span aria-hidden="true">⭐</span><span class="sr">${n} מתוך 5</span></label>`).join('');
+  const snap=fbTourSnap;
+  const ctx=snap&&(snap.name||snap.key)
+    ? `<p>המשוב הזה הוא על הסיור <b>${escHtml(snap.name||snap.key)}</b>.</p>`
+    : '';
   return `<article class="legal"><h1>${FB.title}</h1><p>${FB.intro}</p>
+<p>המשוב נשמר אצלנו, ואפשר גם לשלוח אותו במייל אל <a href="mailto:tripme.walking@gmail.com">tripme.walking@gmail.com</a>.</p>
+${ctx}
 <form id="betaFbForm" novalidate>
 <fieldset><legend>${FB.q1}</legend><div class="hint">${FB.hint1}</div><div class="stars" role="radiogroup" aria-label="${FB.hint1}">${stars}</div></fieldset>
 <fieldset><legend><label for="fbWorked">${FB.q2}</label></legend><textarea id="fbWorked" name="worked" maxlength="700"></textarea></fieldset>
@@ -244,6 +281,7 @@ function docHtml(id){
 }
 function openBetaDoc(id){
   if(!DOC_TITLE[id]||(id==='access'&&!SHOW_ACCESS)) return;
+  if(id==='feedback'&&!armTourSnap) fbTourSnap=null;
   pageOpener=document.activeElement;
   if(typeof hideAll==='function') hideAll();
   const page=el('betaPage');
@@ -276,17 +314,38 @@ function onTourNow(){
   return !!(home&&home.style.display==='none'&&setup&&setup.classList.contains('hidden'));
 }
 function clip(s,n){s=String(s||'').trim();return s.length>n?s.slice(0,n-1)+'…':s}
-function feedbackBody(fd){
+function activeTourSnap(){
+  if(fbTourSnap&&fbTourSnap.key) return fbTourSnap;
+  try{
+    if(onTourNow()&&typeof TOUR==='string'&&TOUR) return tourLabel(TOUR);
+  }catch(e){}
+  return null;
+}
+function feedbackSubject(snap){
+  const base='משוב tripme – תקופת הרצה';
+  if(!snap) return base;
+  const bits=[];
+  if(snap.name) bits.push(snap.name);
+  if(snap.key&&snap.key!==snap.name) bits.push(snap.key);
+  if(!bits.length) return base;
+  return (base+' – '+bits.join(' · ')).slice(0,180);
+}
+function mailtoHref(subject, body){
+  const q=new URLSearchParams({subject:subject, body:String(body||'').slice(0,1800)});
+  return 'mailto:tripme.walking@gmail.com?'+q.toString();
+}
+function feedbackBody(fd, snap){
+  snap=snap||activeTourSnap();
   const stars=fd.get('stars');
   const bug=fd.get('bug');
   let where='';
-  try{
-    if(onTourNow()&&typeof TOUR==='string'){
-      const name=(typeof TOURS!=='undefined'&&TOURS[TOUR]&&(TOURS[TOUR].name||TOURS[TOUR].title))||TOUR;
-      where='סיור: '+name;
-      if(typeof st!=='undefined'&&st&&st.cur) where+=' · תחנה '+st.cur;
-    }
-  }catch(e){}
+  if(snap&&(snap.name||snap.key)){
+    where='סיור: '+(snap.name||snap.key);
+    if(snap.key&&snap.name&&snap.key!==snap.name) where+=' ('+snap.key+')';
+    try{
+      if(onTourNow()&&typeof st!=='undefined'&&st&&st.cur) where+=' · תחנה '+st.cur;
+    }catch(e){}
+  }
   const rows=[
     'משוב tripme – תקופת הרצה',
     where,
@@ -309,38 +368,117 @@ function hasAnswer(fd){
   if(fd.get('stars')||fd.get('bug')||fd.get('accurate')||fd.get('pay')||fd.get('price')) return true;
   return ['worked','broken','bugDetail','more','email'].some(n=>(fd.get(n)||'').trim());
 }
+function showFeedbackSaved(form, saved, href, snap){
+  const scroll=(form&&form.closest&&form.closest('.scroll'))||el('betaPage').querySelector('.scroll');
+  let lead, detail;
+  if(saved===true){
+    lead='תודה! המשוב נשמר.';
+    detail='אפשר גם לשלוח את אותו המשוב במייל אל tripme.walking@gmail.com.';
+  }else if(saved===false){
+    lead='המשוב נשמר במכשיר ויישלח כשיהיה חיבור.';
+    detail='אפשר גם לשלוח אותו עכשיו במייל אל tripme.walking@gmail.com.';
+  }else{
+    lead='אפשר לשלוח את המשוב במייל.';
+    detail='פתחו את המייל כדי לשלוח את המשוב אל tripme.walking@gmail.com.';
+  }
+  const tourLine=snap&&(snap.name||snap.key)
+    ? `<p>הסיור: <b>${escHtml(snap.name||snap.key)}</b></p>`
+    : '';
+  scroll.innerHTML=`<article class="legal" id="fbDone">
+    <h1>תודה על המשוב</h1>
+    <p>${escHtml(lead)}</p>
+    <p>${detail.replace('tripme.walking@gmail.com','<a href="mailto:tripme.walking@gmail.com">tripme.walking@gmail.com</a>')}</p>
+    ${tourLine}
+    <a class="mail" id="fbMail" href="${escHtml(href)}">פתח במייל לשליחה</a>
+    <button type="button" id="fbDoneClose">סגירה</button>
+  </article>`;
+  scroll.scrollTop=0;
+  const close=el('fbDoneClose');
+  if(close) close.onclick=closeBetaPage;
+  const h=scroll.querySelector('h1');
+  if(h){h.tabIndex=-1;try{h.focus()}catch(e){}}
+}
 async function submitFeedback(form){
   const fd=new FormData(form);
   const btn=form.querySelector('button[type="submit"]');
   if(!hasAnswer(fd)){if(typeof toast==='function') toast('אפשר למלא לפחות שדה אחד');return}
   const email=(fd.get('email')||'').trim();
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){if(typeof toast==='function') toast('המייל לא נראה תקין');el('fbEmail')&&el('fbEmail').focus();return}
-  const body=feedbackBody(fd);
+  const snap=activeTourSnap();
+  const body=feedbackBody(fd, snap);
+  const subject=feedbackSubject(snap);
+  const href=mailtoHref(subject, body);
   const stars=parseInt(fd.get('stars'),10);
   let tour=null, station=null;
   try{
-    if(onTourNow()&&typeof TOUR==='string'&&TOUR.length<=50) tour=TOUR;
+    if(snap&&snap.key&&String(snap.key).length<=50) tour=String(snap.key);
     if(onTourNow()&&typeof st!=='undefined'&&st&&Number.isInteger(+st.cur)) station=+st.cur;
   }catch(e){}
-  btn.disabled=true;
+  if(btn) btn.disabled=true;
   try{
+    let saved=null;
     const sbOk=typeof SB!=='undefined'&&SB;
     if(typeof send==='function'&&sbOk){
-      const ok=await send('tour_feedback',{tour,station,stars:(stars>=1&&stars<=5)?stars:null,free_text:body,req_area:null});
-      closeBetaPage();
-      if(typeof toast==='function') toast(ok?'תודה! המשוב נשלח':'נשמר במכשיר – יישלח כשיהיה חיבור');
-      return;
+      saved=!!await send('tour_feedback',{tour:tour,station:station,stars:(stars>=1&&stars<=5)?stars:null,free_text:body,req_area:null});
     }
-    const q=new URLSearchParams({subject:'משוב tripme – תקופת הרצה',body:body.slice(0,1800)});
-    window.location.href='mailto:tripme.walking@gmail.com?'+q.toString();
-    closeBetaPage();
-    if(typeof toast==='function') toast('נפתח מייל עם המשוב');
+    showFeedbackSaved(form, saved, href, snap);
   }catch(e){
-    btn.disabled=false;
+    if(btn) btn.disabled=false;
     if(typeof toast==='function') toast('לא הצלחנו לשלוח. נסו שוב');
   }
 }
 
+function openFb(){
+  fbTourSnap=null;
+  armTourSnap=false;
+  openBetaDoc('feedback');
+}
+function openFbFromTour(){
+  fbTourSnap=captureFinishedTour();
+  if(!fbTourSnap){
+    try{if(typeof TOUR==='string'&&TOUR) fbTourSnap=tourLabel(TOUR)}catch(e){}
+  }
+  armTourSnap=true;
+  try{openBetaDoc('feedback')}finally{armTourSnap=false}
+}
+function addHomeFeedback(){
+  const home=el('home');
+  if(!home||el('homeFbBtn')) return;
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.id='homeFbBtn';
+  btn.textContent='💬 משוב';
+  btn.setAttribute('aria-label','משוב');
+  btn.addEventListener('click',function(){openFb()});
+  const big=home.querySelector('button.big');
+  if(big) big.insertAdjacentElement('afterend', btn);
+  else {
+    const sub=home.querySelector('div[style*="color:#555"]');
+    if(sub) sub.insertAdjacentElement('afterend', btn);
+    else home.insertBefore(btn, home.firstChild);
+  }
+}
+function addFinishFeedback(){
+  const rev=el('rev');
+  if(!rev||!rev.classList.contains('open')||rev.querySelector('#endFbBtn')) return;
+  if(!tourFinishedNow()) return;
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.id='endFbBtn';
+  btn.className='pri';
+  btn.textContent='💬 משוב';
+  btn.setAttribute('aria-label','משוב על הסיור');
+  btn.addEventListener('click',function(){openFbFromTour()});
+  const h2=rev.querySelector('h2');
+  const anchor=h2&&h2.nextElementSibling;
+  if(anchor) anchor.insertAdjacentElement('afterend', btn);
+  else if(h2) h2.insertAdjacentElement('afterend', btn);
+  else rev.appendChild(btn);
+}
+function captureFinishedTour(){
+  if(!tourFinishedNow()) return null;
+  try{return tourLabel(TOUR)}catch(e){return null}
+}
 function addHomeLinks(){
   const home=el('home'); if(!home||home.querySelector('.beta-foot')) return;
   const nav=document.createElement('nav');
@@ -425,6 +563,7 @@ function mount(){
   el('betaBack').onclick=closeBetaPage;
 
   addHomeLinks();
+  addHomeFeedback();
   if(typeof renderMenu==='function'){
     const prev=renderMenu;
     window.renderMenu=function(){prev.apply(this,arguments);addMenuLinks()};
@@ -435,7 +574,7 @@ function mount(){
   }
   if(typeof showHome==='function'){
     const prev=showHome;
-    window.showHome=function(){closeBetaPage();const r=prev.apply(this,arguments);placeBanner();return r};
+    window.showHome=function(){closeBetaPage();const r=prev.apply(this,arguments);placeBanner();addHomeFeedback();return r};
   }
   if(typeof openTourSetup==='function'){
     const prev=openTourSetup;
@@ -459,7 +598,16 @@ function mount(){
     };
     if(window.__tour) window.__tour.startTour=window.startTour;
   }
-  window.openFb=function(){openBetaDoc('feedback')};
+  if(typeof openReview==='function'){
+    const prev=openReview;
+    window.openReview=function(){
+      const r=prev.apply(this,arguments);
+      addFinishFeedback();
+      return r;
+    };
+  }
+  window.openFb=openFb;
+  window.openFbFromTour=openFbFromTour;
   window.openBetaDoc=openBetaDoc;
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape') return;
