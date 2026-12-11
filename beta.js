@@ -129,8 +129,10 @@ header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 button:focus-visible,.choices label:focus-within,.stars label:focus-within,a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
 #betaPopTitle:focus,#betaSafeTitle:focus,#betaPage h1:focus{outline:none}
 #betaPage .go{width:100%;min-height:48px;font-size:17px;margin-top:8px}
-#homeFbBtn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:10px;padding:16px;font-size:19px;font-weight:800;min-height:56px;background:#fff;color:#c2410c;border:2px solid #c2410c;border-radius:14px;box-shadow:0 3px 10px #c2410c33}
-#endFbBtn{display:block;width:100%;margin:10px 0 6px;min-height:56px;padding:14px 16px;font-size:19px;font-weight:800;border-radius:14px;box-shadow:0 3px 10px #c2410c44}
+button.fb-btn,.row button.fb-btn,.beta-foot button.fb-btn,header #bFb.fb-btn{background:#ffffff;color:#1e40af;border:2px solid #1e40af;font-weight:800;box-shadow:none;text-decoration:none}
+#homeFbBtn.fb-btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:10px;padding:16px;font-size:19px;min-height:56px;border-radius:14px}
+#endFbBtn.fb-btn{display:block;width:100%;margin:10px 0 6px;min-height:56px;padding:14px 16px;font-size:19px;border-radius:14px}
+header #bFb.fb-btn{padding:6px 10px;border-radius:10px;font-size:15px;line-height:1.2}
 #betaPage a.mail{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin-top:12px;padding:12px 16px;font-size:18px;font-weight:800;background:#c2410c;color:#fff;border-radius:12px;text-decoration:none;box-sizing:border-box}
 #fbDoneClose{width:100%;min-height:48px;margin-top:8px;font-size:17px;background:#fff;color:#c2410c;border:1px solid #c2410c}
 `;
@@ -441,12 +443,24 @@ function openFbFromTour(){
   armTourSnap=true;
   try{openBetaDoc('feedback')}finally{armTourSnap=false}
 }
+function markFbButtons(){
+  const hb=el('bFb');
+  if(hb){
+    hb.classList.add('fb-btn');
+    if((hb.textContent||'').trim()==='💬') hb.textContent='משוב';
+  }
+  document.querySelectorAll('button').forEach(b=>{
+    const t=(b.textContent||'').replace(/\s+/g,' ').trim();
+    if(b.id==='homeFbBtn'||b.id==='endFbBtn'||b.id==='bFb'||t==='💬 משוב'||t==='💬 משוב על האפליקציה'||t==='משוב') b.classList.add('fb-btn');
+  });
+}
 function addHomeFeedback(){
   const home=el('home');
   if(!home||el('homeFbBtn')) return;
   const btn=document.createElement('button');
   btn.type='button';
   btn.id='homeFbBtn';
+  btn.className='fb-btn';
   btn.textContent='💬 משוב';
   btn.setAttribute('aria-label','משוב');
   btn.addEventListener('click',function(){openFb()});
@@ -457,6 +471,7 @@ function addHomeFeedback(){
     if(sub) sub.insertAdjacentElement('afterend', btn);
     else home.insertBefore(btn, home.firstChild);
   }
+  markFbButtons();
 }
 function addFinishFeedback(){
   const rev=el('rev');
@@ -465,7 +480,7 @@ function addFinishFeedback(){
   const btn=document.createElement('button');
   btn.type='button';
   btn.id='endFbBtn';
-  btn.className='pri';
+  btn.className='fb-btn';
   btn.textContent='💬 משוב';
   btn.setAttribute('aria-label','משוב על הסיור');
   btn.addEventListener('click',function(){openFbFromTour()});
@@ -497,10 +512,11 @@ function addMenuLinks(){
     <div class="row"><button type="button" onclick="openBetaDoc('terms')">תנאי שימוש</button></div>
     <div class="row"><button type="button" onclick="openBetaDoc('privacy')">מדיניות פרטיות</button></div>
     ${(SHOW_ACCESS?`<div class="row"><button type="button" onclick="openBetaDoc('access')">הצהרת נגישות</button></div>`:'')}
-    <div class="row"><button type="button" onclick="openFb()">💬 משוב</button></div>`;
+    <div class="row"><button type="button" class="fb-btn" onclick="openFb()">💬 משוב</button></div>`;
   const h2=menu.querySelector('h2');
   if(h2) h2.insertAdjacentElement('afterend', box);
   else menu.appendChild(box);
+  markFbButtons();
 }
 
 function mount(){
@@ -529,7 +545,7 @@ function mount(){
         <button type="button" onclick="openBetaDoc('terms')">תנאי שימוש</button>
         <button type="button" onclick="openBetaDoc('privacy')">מדיניות פרטיות</button>
         ${(SHOW_ACCESS?`<button type="button" onclick="openBetaDoc('access')">הצהרת נגישות</button>`:'')}
-        <button type="button" onclick="openFb()">💬 משוב</button>
+        <button type="button" class="fb-btn" onclick="openFb()">💬 משוב</button>
       </nav>
     </div><div class="actions"><button type="button" class="pri" id="betaPopOk">הבנתי</button></div></div>`;
   document.body.appendChild(pop);
@@ -564,6 +580,7 @@ function mount(){
 
   addHomeLinks();
   addHomeFeedback();
+  markFbButtons();
   if(typeof renderMenu==='function'){
     const prev=renderMenu;
     window.renderMenu=function(){prev.apply(this,arguments);addMenuLinks()};
