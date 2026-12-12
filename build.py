@@ -70,3 +70,4 @@ t=t.replace("VER='tours-6'","VER='tours-7'",1).replace('>v6</small>','>v7</small
 open('index.html','w',encoding='utf-8').write(t)
 exec(open('patch6.py',encoding='utf-8').read())
 exec(open('patch7.py',encoding='utf-8').read())
+exec(open('patch8.py',encoding='utf-8').read())

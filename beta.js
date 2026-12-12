@@ -473,10 +473,13 @@ function addHomeFeedback(){
   }
   markFbButtons();
 }
+function sheetExplicitEnd(){
+  try{const rev=el('rev');return !!(rev&&rev.classList.contains('open')&&rev.dataset&&rev.dataset.end==='1')}catch(e){return false}
+}
 function addFinishFeedback(){
   const rev=el('rev');
   if(!rev||!rev.classList.contains('open')||rev.querySelector('#endFbBtn')) return;
-  if(!tourFinishedNow()) return;
+  if(!tourFinishedNow()&&!sheetExplicitEnd()) return;
   const btn=document.createElement('button');
   btn.type='button';
   btn.id='endFbBtn';
@@ -491,7 +494,7 @@ function addFinishFeedback(){
   else rev.appendChild(btn);
 }
 function captureFinishedTour(){
-  if(!tourFinishedNow()) return null;
+  if(!tourFinishedNow()&&!sheetExplicitEnd()) return null;
   try{return tourLabel(TOUR)}catch(e){return null}
 }
 function addHomeLinks(){

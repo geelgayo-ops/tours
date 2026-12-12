@@ -16,7 +16,7 @@ function showHome(push){hideAll();$('setup').classList.add('hidden');$('home').s
 function ensureOpt(k){if(![...$('sArea').options].some(o=>o.value===k)){const o=document.createElement('option');o.value=k;o.textContent=TOURS[k].name;$('sArea').appendChild(o)}}
 function openTourSetup(k){ensureOpt(k);su=JSON.parse(JSON.stringify(st.setup||su));su.area=k;MODE='tour';$('home').style.display='none';renderSetup();
  $('setTitle').innerHTML=`🧭 ${esc(TOURS[k].title)}<div class="tm">📍 ${esc(TOURS[k].name)} · ${TOURS[k].stations.length} תחנות</div>`;$('setup').classList.remove('hidden');history.pushState({v:'setup'},'')}
-function openNew(){su=JSON.parse(JSON.stringify(st.setup||su));su.area='new';su.loc=null;$('gq').value='';MODE='new';$('home').style.display='none';renderSetup();$('gErr').textContent='';$('gRes').innerHTML='';$('gNear').innerHTML='';
+function openNew(){su=JSON.parse(JSON.stringify(st.setup||su));su.area='new';su.loc=null;su.circular=false;$('gq').value='';MODE='new';$('home').style.display='none';renderSetup();$('gErr').textContent='';$('gRes').innerHTML='';$('gNear').innerHTML='';
  $('setTitle').innerHTML='➕ סיור חדש<div class="tm">בחרו מקום, משך, שפה ומשתתפים – וניצור לכם סיור הליכה</div>';$('setup').classList.remove('hidden');history.pushState({v:'setup'},'')}
 let MODE='tour';
 async function openRevs(k){RVT=k;hideAll();$('revs').innerHTML=`<button class="close" onclick="hide('revs')">✕</button><h2>⭐ ${esc(TOURS[k].title)}</h2><div id="rvL">טוען…</div><div class="row"><button class="pri" onclick="openReview(0,'${k}')">✍️ דרגו את הסיור</button></div>`;show('revs');
