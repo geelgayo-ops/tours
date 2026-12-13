@@ -136,6 +136,7 @@ async function a2aReverse(lat,lng){
 function a2aEnsureBox(){
  if($('planMode'))return;
  const plan=`<div class="fld" id="planMode" style="display:none"><b>איך מתכננים?</b><div class="seg"><button type="button" id="pmPlace" onclick="setPlanMode('new')">🌍 סיור במקום</button><button type="button" id="pmA2a" onclick="setPlanMode('a2a')">מכתובת לכתובת</button></div></div>`;
+ const shape=`<div class="fld" id="routeShape" style="display:none"><b>צורת המסלול</b><div class="seg" id="routeSeg"><button type="button" id="rsReg" onclick="setRouteShape(false)">מסלול רגיל</button><button type="button" id="rsCirc" onclick="setRouteShape(true)">מסלול מעגלי</button></div><div id="routeNote" style="font-size:13px;color:#444;margin-top:6px"></div></div>`;
  const box=`<div class="fld" id="a2aBox" style="display:none"><b>מכתובת לכתובת</b>
 <div class="note" style="font-weight:400;font-size:13px;background:#eff6ff;border-color:#60a5fa">סיור הליכה מנקודת התחלה לנקודת סיום, עם מקומות אמיתיים לאורך המסלול. נשמר אצלכם ב«הסיורים שלי» ולא מתפרסם לקהילה.</div>
 <div style="margin-top:8px"><b>נקודת התחלה</b></div>
@@ -151,7 +152,7 @@ function a2aEnsureBox(){
 <div id="a2aErr" style="color:#b91c1c;font-weight:600;margin-top:6px"></div>
 <div id="a2aAlert" style="display:none"></div></div>`;
  $('newBox').insertAdjacentHTML('beforebegin',plan);
- $('newBox').insertAdjacentHTML('afterend',box);
+ $('newBox').insertAdjacentHTML('afterend',shape+box);
  a2aBind();
 }
 function a2aBind(){
@@ -164,6 +165,7 @@ function a2aBind(){
 function a2aHideAlert(){const n=$('a2aAlert');if(n){n.style.display='none';n.innerHTML=''}a2aKillMap()}
 function a2aKillMap(){if(a2aMap){try{a2aMap.remove()}catch(e){}a2aMap=null}}
 function setPlanMode(m){MODE=m;su.area=m==='a2a'?'a2a':'new';if(m!=='a2a'){A2A.phase='form';a2aHideAlert()}renderSetup()}
+function setRouteShape(circular){su.circular=!!circular;renderSetup()}
 function a2aOnOpen(){A2A.from=A2A.to=A2A.direct=A2A.work=A2A.start=A2A.moved=A2A.skip=null;A2A.detourNote='';A2A.len='natural';A2A.phase='form';A2A._clear=true}
 function a2aSetLen(id){A2A.len=id;A2A.direct=A2A.work=null;A2A.phase='form';A2A.moved=null;A2A.skip=null;A2A.detourNote='';a2aHideAlert();a2aPaintLen()}
 function a2aPaintLen(){
@@ -183,6 +185,10 @@ function paintPlan(){
  $('pmA2a').classList.toggle('on',a2a);
  $('newBox').style.display=planning&&!a2a?'':'none';
  $('a2aBox').style.display=a2a?'':'none';
+ if($('routeShape'))$('routeShape').style.display=(planning&&!a2a)?'':'none';
+ if($('rsReg')){$('rsReg').classList.toggle('on',!su.circular);$('rsReg').setAttribute('aria-pressed',su.circular?'false':'true')}
+ if($('rsCirc')){$('rsCirc').classList.toggle('on',!!su.circular);$('rsCirc').setAttribute('aria-pressed',su.circular?'true':'false')}
+ if($('routeNote'))$('routeNote').textContent='מסלול מעגלי: התחלה וסיום קרובים אחד לשני.';
  if($('goBtn'))$('goBtn').textContent=a2a?'✨ צרו סיור מכתובת לכתובת':(planning?'✨ צרו לי סיור':'יוצאים לסיור! 🚶');
  const durFld=$('sDur')&&$('sDur').parentElement;if(durFld)durFld.style.display=a2a?'none':'';
  if(A2A._clear){$('a2aFrom').value='';$('a2aTo').value='';$('a2aFromRes').innerHTML='';$('a2aToRes').innerHTML='';$('a2aFromSel').textContent='';$('a2aToSel').textContent='';a2aErr('');a2aHideAlert();A2A._clear=false}
@@ -392,11 +398,12 @@ async function corridorPois(coords){
  const bbox=`(${south},${west},${north},${east})`;
  const q=`[out:json][timeout:25];(nwr["historic"]["name"]${bbox};nwr["tourism"~"attraction|museum|viewpoint|artwork|gallery"]["name"]${bbox};nwr["amenity"~"place_of_worship|marketplace|theatre|fountain|townhall"]["name"]${bbox};nwr["leisure"~"park|garden"]["name"]${bbox};nwr["man_made"~"tower|lighthouse"]["name"]${bbox};);out center tags 250;`;
  const out=[],seen=new Set();
- const add=(name,lat,lng,kind,wiki)=>{
+ const add=(name,lat,lng,kind,wiki,hours)=>{
   if(!name||!Number.isFinite(+lat)||!Number.isFinite(+lng)||seen.has(name))return;
   const hit=distToLine(+lat,+lng,line);
   if(hit.d>520)return;
-  seen.add(name);out.push({name,lat:+lat,lng:+lng,kind:kind||'',wiki:wiki||'',along:hit.along,off:hit.d,edge:hit.edge});
+  seen.add(name);const o={name,lat:+lat,lng:+lng,kind:kind||'',wiki:wiki||'',along:hit.along,off:hit.d,edge:hit.edge};
+  const h=typeof hours==='string'?hours.trim():'';if(h&&h.length<=300)o.hours=h;out.push(o);
  };
  const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
  for(const ep of endpoints){
@@ -405,7 +412,7 @@ async function corridorPois(coords){
    const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),22000);
    const d=await (await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),signal:ac.signal})).json();
    clearTimeout(tm);
-   (d.elements||[]).forEach(e=>{const t=e.tags||{};add(t.name,e.lat??e.center?.lat,e.lon??e.center?.lon,t.historic||t.tourism||t.amenity||t.leisure||t.man_made,t.wikipedia)});
+   (d.elements||[]).forEach(e=>{const t=e.tags||{};add(t.name,e.lat??e.center?.lat,e.lon??e.center?.lon,t.historic||t.tourism||t.amenity||t.leisure||t.man_made,t.wikipedia,t.opening_hours)});
   }catch(e){}
  }
  if(out.length<6){
@@ -436,7 +443,7 @@ function orderAlong(stations,coords){
  const line=llLine(coords);
  return stations.map(st=>{const q=distToLine(+st.lat,+st.lng,line);return Object.assign({},st,{_along:q.along,_off:q.d,_edge:q.edge})}).sort((a,b)=>a._along-b._along);
 }
-function pubStation(s){return {name:s.name||'',where:s.where||'',dir:s.dir||'',parents:s.parents||'',kids:s.kids||'',q:s.q||'',video:s.video||'',lat:+s.lat,lng:+s.lng,osm:s.osm||s.name||''}}
+function pubStation(s){const o={name:s.name||'',where:s.where||'',dir:s.dir||'',parents:s.parents||'',kids:s.kids||'',q:s.q||'',video:s.video||'',lat:+s.lat,lng:+s.lng,osm:s.osm||s.name||''};const h=typeof s.hours==='string'?s.hours.trim():(typeof s.opening_hours==='string'?s.opening_hours.trim():'');if(h)o.hours=h.slice(0,300);return o}
 function a2aBookends(ai,start,end){
  const moved=A2A.moved;
  const sentence=moved?`נקודת ההתחלה הוזזה ל${moved.addr} כדי שהסיור יהיה ${moved.kmLabel}; את הקטע עד לשם אפשר לעשות בתחבורה.`:'';
@@ -453,7 +460,7 @@ async function a2aGenerate(){
   const found=await corridorPois(route.coords);
   if(found.length<3){a2aErr('לא נמצאו מספיק מקומות מעניינים לאורך המסלול. נסו כתובות אחרות.');return null}
   const sendN=route.dist<2500?7:8;
-  const pois=bucketPois(found,Math.min(sendN,found.length)).map(p=>({name:p.name,lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6),kind:String(p.kind||'').slice(0,40),wiki:p.wiki||''}));
+  const pois=bucketPois(found,Math.min(sendN,found.length)).map(p=>{const o={name:p.name,lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6),kind:String(p.kind||'').slice(0,40),wiki:p.wiki||''};if(p.hours)o.hours=p.hours;return o});
   const knowledge=a2aKnowledge(route.coords);
   const city=(start.city||end.city||A2A.from.city||'').trim();
   const dur=route.dist<2500?60:90;
@@ -465,6 +472,7 @@ async function a2aGenerate(){
   if(error||!data||data.error){let m=data&&data.error;try{m=m||(await error.context.json()).error}catch(e){}window.__genErr=m||String(error);
    a2aErr(m==='rate_limit'?'הגעתם למגבלת הסיורים היומית – נסו מחר':m==='not_enough_places'?'לא נמצאו מספיק מקומות מעניינים לאורך המסלול – נסו מסלול אחר':'יצירת הסיור נכשלה ('+(m||'שגיאת שרת')+'), נסו שוב');return null}
   const raw=(data.stations||[]).filter(s=>Number.isFinite(+s.lat)&&Number.isFinite(+s.lng));
+  try{if(typeof stampHours==='function')stampHours(raw,found)}catch(e){}
   const total=routeLen(route.coords);
   let ai=spaceAlong(orderAlong(raw,route.coords).filter(s=>inCorridor({d:s._off,along:s._along,edge:s._edge},total)),220);
   if(ai.length<2)ai=spaceAlong(orderAlong(raw,route.coords).filter(s=>s._off<=400&&(!s._edge||s._off<=80)),250);

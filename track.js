@@ -64,21 +64,51 @@ function trackScreen(){
   track('view',{path:path,tourId:s.tourId,lang:trackLang()});
  }catch(e){}
 }
-let finishMark='';
+/* page_views has event, path, tour_id, referrer, lang, session_id
+   (plus id, created_at, city). It has no visited, total, skipped, or early column.
+   Those counts ride in the path query. The insert body stays on the existing columns.
+   event stays tour_start / tour_finish. */
+let finishKeys={};
+function tourCounts(){
+ let visited=0,total=0,skipped=0;
+ try{
+  visited=(st.visited||[]).length;
+  skipped=(st.skipped||[]).length;
+  total=(STATIONS||[]).length;
+ }catch(e){}
+ return {visited:visited,total:total,skipped:skipped};
+}
+function finishPath(early){
+ const c=tourCounts();
+ return (location.pathname+'#tour?visited='+c.visited+'&total='+c.total+'&skipped='+c.skipped+'&early='+(early?'true':'false')).slice(0,500);
+}
+function noteTourFinish(early){
+ try{
+  if(!tourIdNow())return;
+  const c=tourCounts();
+  const isEarly=!!early;
+  const key=TOUR+'|'+c.visited+'|'+c.total+'|'+c.skipped+'|'+(isEarly?'1':'0');
+  if(finishKeys[key])return;
+  finishKeys[key]=1;
+  track('tour_finish',{path:finishPath(isEarly),tourId:TOUR,lang:trackLang()});
+ }catch(e){}
+}
 function maybeFinish(){
  try{
   if(!onTour()||!tourIdNow()||typeof STATIONS==='undefined'||!STATIONS||typeof st==='undefined'||!st||!st.visited)return;
-  if(st.visited.length<STATIONS.length){if(finishMark.indexOf(TOUR+'|')===0)finishMark='';return}
-  const key=TOUR+'|'+STATIONS.length+'|'+st.visited.length;
-  if(finishMark===key)return;
-  finishMark=key;
-  track('tour_finish',{path:(location.pathname+'#tour').slice(0,500),tourId:TOUR,lang:trackLang()});
+  if(typeof RVT!=='undefined'&&RVT&&RVT!==TOUR)return;
+  const all=st.visited.length>=STATIONS.length;
+  let explicit=false;
+  try{const rev=document.getElementById('rev');explicit=!!(rev&&rev.classList.contains('open')&&rev.dataset&&rev.dataset.end==='1')}catch(e){}
+  if(!all&&!explicit)return;
+  noteTourFinish(!all);
  }catch(e){}
 }
 function noteStart(){
  try{
   if(!onTour())return;
-  track('tour_start',{path:(location.pathname+'#tour').slice(0,500),tourId:TOUR,lang:trackLang()});
+  const c=tourCounts();
+  track('tour_start',{path:(location.pathname+'#tour?visited='+c.visited+'&total='+c.total+'&skipped='+c.skipped).slice(0,500),tourId:TOUR,lang:trackLang()});
   trackScreen();
  }catch(e){}
 }
@@ -154,5 +184,7 @@ function boot(){
 try{boot()}catch(e){}
 window.tripmeDeviceId=getSessionId;
 window.tripmeNotrack=optedOut;
+window.tripmeResetFinish=function(){finishKeys={}};
+window.noteTourFinish=noteTourFinish;
 window.track=track;
 })();
